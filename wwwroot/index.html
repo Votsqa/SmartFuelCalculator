@@ -1,0 +1,564 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Akıllı Yakıt Tüketimi &amp; Rota Maliyeti Hesaplayıcı</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
+    <link href="/css/style.css?v=5" rel="stylesheet">
+    <script>
+        if (localStorage.getItem('smartfuel_seen_intro') === 'true') {
+            document.documentElement.classList.add('intro-seen');
+        }
+    </script>
+</head>
+<body>
+    <!-- Karşılama / Tanıtım Ekranı -->
+    <div id="landingOverlay" class="landing-overlay">
+        <div class="landing-card text-center">
+            <div class="d-inline-flex align-items-center justify-content-center rounded-4 bg-dark text-white mb-3" style="width:64px;height:64px;font-size:1.75rem;">
+                <i class="bi bi-fuel-pump-fill"></i>
+            </div>
+            <h1 class="fw-bold mb-2 text-dark">SmartFuel <span class="text-secondary fw-normal">Rota &amp; Maliyet</span></h1>
+            <p class="text-muted mx-auto mb-4" style="max-width: 540px;">
+                Yolculuğa çıkmadan önce rotanızın gerçek yakıt tüketimini ve maliyetini hesaplayın.
+                Standart mesafe hesabının ötesine geçerek canlı trafik ve yol eğimini dikkate alır.
+            </p>
+
+            <div class="row g-3 text-start mb-4">
+                <div class="col-md-4">
+                    <div class="landing-feature-box">
+                        <i class="bi bi-stoplights text-dark fs-4 mb-2 d-block"></i>
+                        <div class="fw-semibold mb-1 text-dark">Canlı Trafik</div>
+                        <div class="small text-muted">Dur-kalk trafik yoğunluğuna göre yakıt tüketimini otomatik günceller.</div>
+                    </div>
+                </div>
+                <div class="col-md-4">
+                    <div class="landing-feature-box">
+                        <i class="bi bi-graph-up-arrow text-dark fs-4 mb-2 d-block"></i>
+                        <div class="fw-semibold mb-1 text-dark">Eğim &amp; Tırmanış</div>
+                        <div class="small text-muted">Rota boyunca yükseklik değişimini analiz edip yokuş etkisini hesaplar.</div>
+                    </div>
+                </div>
+                <div class="col-md-4">
+                    <div class="landing-feature-box">
+                        <i class="bi bi-cash-coin text-dark fs-4 mb-2 d-block"></i>
+                        <div class="fw-semibold mb-1 text-dark">Akıllı Maliyet</div>
+                        <div class="small text-muted">Aracınıza özel tüketim ve yolcu sayısına göre kişi başı tutarı çıkarır.</div>
+                    </div>
+                </div>
+            </div>
+
+            <button type="button" id="btnStartApp" class="btn btn-dark btn-lg px-5 fw-semibold rounded-pill shadow-sm">
+                Başlayalım <i class="bi bi-arrow-right ms-2"></i>
+            </button>
+        </div>
+    </div>
+
+    <!-- İnce Üst Navbar -->
+    <nav class="top-slim-navbar d-flex align-items-center justify-content-between px-3">
+        <div class="d-flex align-items-center gap-2 fw-bold">
+            <span class="navbar-brand-icon bg-dark text-white" style="width:28px;height:28px;font-size:0.85rem;background:#111 !important;"><i class="bi bi-fuel-pump-fill"></i></span>
+            <span class="text-dark">SmartFuel <span class="text-secondary fw-normal">Maps</span></span>
+        </div>
+        <div class="d-flex align-items-center gap-2">
+            <button type="button" class="btn btn-sm btn-outline-dark rounded-pill px-3 fw-semibold" id="btnManageVehicles">
+                <i class="bi bi-car-front me-1"></i>Araçlar
+            </button>
+            <button type="button" class="btn btn-sm btn-dark rounded-pill px-3 fw-semibold" data-bs-toggle="modal" data-bs-target="#historyModal">
+                <i class="bi bi-clock-history me-1"></i>Geçmiş &amp; Özet
+            </button>
+        </div>
+    </nav>
+
+    <div class="map-fullscreen-wrapper">
+        <!-- Tam Ekran Harita -->
+        <div id="mapContainer"></div>
+
+        <!-- Demo Modu (API anahtarı yoksa tam ekran üzerinde ortalanır) -->
+        <div id="demoContainer" class="demo-mode-card p-4 d-flex flex-column justify-content-center d-none" style="position:absolute;inset:0;z-index:2;background:rgba(244,246,249,0.96);overflow-y:auto;">
+            <div class="text-center mb-4">
+                <span class="badge bg-warning text-dark mb-2 px-3 py-2">
+                    <i class="bi bi-cone-striped me-1"></i>Demo Modu Aktif
+                </span>
+                <h4 class="fw-bold">Google Maps API Anahtarı Tanımlanmamış</h4>
+                <p class="text-muted small mx-auto" style="max-width: 500px;">
+                    <code>index.html</code> içindeki <code>YOUR_GOOGLE_MAPS_API_KEY</code> alanını doldurana kadar
+                    aşağıdaki manuel değerlerle trafik, yokuş ve maliyet hesaplama motorunu tam kapasite test edebilirsiniz.
+                </p>
+            </div>
+
+            <div class="card border-0 shadow-sm p-4 mx-auto w-100" style="max-width: 480px;">
+                <div class="mb-3">
+                    <label class="form-label small fw-semibold">Rota Mesafesi (km)</label>
+                    <input type="number" step="0.1" min="1" class="form-control" id="demoDistanceInput" value="125">
+                </div>
+                <div class="mb-3">
+                    <label class="form-label small fw-semibold">Canlı Trafik Durumu</label>
+                    <select class="form-select" id="demoTrafficSelect">
+                        <option value="clear">Akıcı Trafik (%0 gecikme • ×1.00)</option>
+                        <option value="medium" selected>Orta Trafik (%10-%30 gecikme • ×1.12)</option>
+                        <option value="heavy">Yoğun Dur-Kalk Trafik (&gt;%30 gecikme • ×1.25)</option>
+                    </select>
+                </div>
+                <div class="mb-3">
+                    <label class="form-label small fw-semibold">Ortalama Yol Eğimi / Yokuş</label>
+                    <select class="form-select" id="demoSlopeSelect">
+                        <option value="0">Düz Yol (%0 eğim)</option>
+                        <option value="2.5" selected>Hafif Yokuş (+%2.5 ortalama eğim)</option>
+                        <option value="5.5">Dik Yokuş (+%5.5 ortalama eğim)</option>
+                        <option value="-2.0">İniş Ağırlıklı (-%2.0 ortalama eğim)</option>
+                    </select>
+                </div>
+                <button type="button" class="btn btn-primary w-100 fw-semibold" id="btnDemoCalculate">
+                    <i class="bi bi-play-fill me-1"></i>Demo Rotayı Hesapla
+                </button>
+            </div>
+        </div>
+
+        <!-- Paneli Açma Butonu (Panel gizliyken görünür) -->
+        <button type="button" class="btn btn-light sidebar-toggle-btn d-none" id="btnOpenSidebar" title="Rota Panelini Aç">
+            <i class="bi bi-list fs-5"></i>
+        </button>
+
+        <!-- Sol Yüzen Rota & Maliyet Paneli -->
+        <div class="floating-sidebar" id="floatingSidebar">
+            <div class="card floating-sidebar-card">
+                <!-- İnce 3 Adımlı İlerleme Çubuğu -->
+                <div class="d-flex align-items-center justify-content-between px-3 pt-3 pb-1 bg-white">
+                    <div class="d-flex align-items-center gap-2">
+                        <span class="badge bg-dark text-white rounded-pill px-2 py-1" id="wizardStepBadge">1 / 3</span>
+                        <span class="small fw-bold text-dark" id="wizardStepTitle">Motor &amp; yakıt seçiniz</span>
+                    </div>
+                    <button type="button" class="btn btn-sm btn-light rounded-circle" id="btnCloseSidebar" title="Paneli Gizle">
+                        <i class="bi bi-chevron-left"></i>
+                    </button>
+                </div>
+                <div class="stepper-bar">
+                    <div class="stepper-segment active" data-seg="1"></div>
+                    <div class="stepper-segment" data-seg="2"></div>
+                    <div class="stepper-segment" data-seg="3"></div>
+                </div>
+
+                <div class="floating-sidebar-body">
+                    <!-- Adım 1: Motor & Yakıt Seçimi -->
+                    <div class="wizard-step" data-step="1">
+                        <label class="form-label small fw-semibold text-muted mb-1">Motor Hacmi</label>
+                        <div class="pill-grid mb-3" id="enginePills">
+                            <button type="button" class="choice-pill" data-val="1.0">1.0 L</button>
+                            <button type="button" class="choice-pill" data-val="1.2">1.2 L</button>
+                            <button type="button" class="choice-pill" data-val="1.4">1.4 L</button>
+                            <button type="button" class="choice-pill active" data-val="1.5">1.5 L</button>
+                            <button type="button" class="choice-pill" data-val="1.6">1.6 L</button>
+                            <button type="button" class="choice-pill" data-val="2.0">2.0 L+</button>
+                        </div>
+
+                        <label class="form-label small fw-semibold text-muted mb-1">Yakıt Tipi</label>
+                        <div class="pill-grid-2 mb-3" id="fuelPills">
+                            <button type="button" class="choice-pill" data-val="Benzin">⛽ Benzin</button>
+                            <button type="button" class="choice-pill active" data-val="Dizel">🛢️ Dizel</button>
+                            <button type="button" class="choice-pill" data-val="LPG">🔥 LPG</button>
+                            <button type="button" class="choice-pill" data-val="Hibrit">⚡ Hibrit</button>
+                        </div>
+
+                        <select class="d-none" id="engineSizeSelect">
+                            <option value="1.0">1.0 L</option>
+                            <option value="1.2">1.2 L</option>
+                            <option value="1.4">1.4 L</option>
+                            <option value="1.5" selected>1.5 L</option>
+                            <option value="1.6">1.6 L</option>
+                            <option value="2.0">2.0 L+</option>
+                        </select>
+                        <select class="d-none" id="fuelTypeSelect">
+                            <option value="Benzin">Benzin</option>
+                            <option value="Dizel" selected>Dizel</option>
+                            <option value="LPG">LPG</option>
+                            <option value="Hibrit">Hibrit</option>
+                        </select>
+
+                        <div class="d-flex align-items-center justify-content-between bg-light rounded-3 px-3 py-2 mb-3 border">
+                            <span class="small text-muted fw-semibold">Ort. Tüketim</span>
+                            <div class="d-flex align-items-center gap-1">
+                                <input type="number" step="0.1" min="1" max="30" class="form-control form-control-sm text-end fw-bold border-0 bg-transparent p-0" style="width:52px;" id="baseConsumptionInput" value="4.8">
+                                <span class="small text-muted">L/100km</span>
+                            </div>
+                        </div>
+                        <select class="d-none" id="vehicleSelect"></select>
+                        <button type="button" class="btn btn-dark w-100 fw-semibold rounded-3 py-2 wizard-next" data-next="2">
+                            Devam Et <i class="bi bi-arrow-right ms-1"></i>
+                        </button>
+                    </div>
+
+                    <!-- Adım 2: Rota Belirleme -->
+                    <div class="wizard-step d-none" data-step="2">
+                        <div class="d-flex gap-2 mb-3">
+                            <div class="route-connector">
+                                <div class="route-dot-origin"></div>
+                                <div class="route-line-dashed"></div>
+                                <div class="route-dot-dest"><i class="bi bi-geo-alt-fill"></i></div>
+                            </div>
+                            <div class="flex-grow-1">
+                                <div class="input-group input-group-sm mb-2">
+                                    <input type="text" class="form-control" id="originInput" placeholder="Başlangıç (veya haritaya tıkla)">
+                                    <button class="btn btn-outline-secondary" type="button" id="btnUseLocation" title="Konumumu Kullan">
+                                        <i class="bi bi-crosshair"></i>
+                                    </button>
+                                    <button class="btn btn-outline-secondary" type="button" id="btnSwapLocations" title="Yer Değiştir">
+                                        <i class="bi bi-arrow-down-up"></i>
+                                    </button>
+                                </div>
+                                <input type="text" class="form-control form-control-sm" id="destinationInput" placeholder="Varış noktası seçiniz">
+                            </div>
+                        </div>
+
+                        <div class="d-flex gap-2">
+                            <button type="button" class="btn btn-outline-dark w-50 fw-semibold rounded-3 wizard-prev" data-prev="1">
+                                <i class="bi bi-arrow-left me-1"></i> Geri
+                            </button>
+                            <button type="button" class="btn btn-dark w-50 fw-semibold rounded-3 wizard-next" data-next="3">
+                                Devam Et <i class="bi bi-arrow-right ms-1"></i>
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Adım 3: Maliyet & Hesapla -->
+                    <div class="wizard-step d-none" data-step="3">
+                        <div class="row g-2 mb-3">
+                            <div class="col-4">
+                                <label class="form-label small fw-semibold">Yakıt (₺)</label>
+                                <input type="number" step="0.01" min="0.1" class="form-control" id="fuelPriceInput" value="44.50">
+                            </div>
+                            <div class="col-4">
+                                <label class="form-label small fw-semibold">Ek Gider (₺)</label>
+                                <input type="number" step="1" min="0" class="form-control" id="extraCostInput" value="0">
+                            </div>
+                            <div class="col-4">
+                                <label class="form-label small fw-semibold">Kişi</label>
+                                <input type="number" min="1" max="50" class="form-control" id="passengerCountInput" value="1">
+                            </div>
+                        </div>
+
+                        <div class="row g-2 align-items-center mb-3">
+                            <div class="col-6">
+                                <div class="form-check form-switch">
+                                    <input class="form-check-input" type="checkbox" id="roundTripSwitch">
+                                    <label class="form-check-label small fw-semibold" for="roundTripSwitch">Gidiş-Dönüş</label>
+                                </div>
+                            </div>
+                            <div class="col-6">
+                                <input type="text" class="form-control form-control-sm" id="notesInput" placeholder="Not (opsiyonel)">
+                            </div>
+                        </div>
+
+                        <div class="d-flex gap-2">
+                            <button type="button" class="btn btn-outline-dark fw-semibold wizard-prev" data-prev="2">
+                                <i class="bi bi-arrow-left"></i>
+                            </button>
+                            <button type="button" class="btn btn-dark flex-grow-1 fw-semibold py-2" id="btnCalculate">
+                                <i class="bi bi-calculator me-2"></i>Rotayı Analiz Et &amp; Hesapla
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Detaylı Analiz Kartı -->
+                    <div id="analysisCard" class="analysis-card p-3 mt-4 d-none">
+                        <div class="d-flex justify-content-between align-items-center mb-2">
+                            <span class="fw-bold text-primary">Detaylı Rota Analizi</span>
+                            <span class="badge" id="resTrafficBadge">-</span>
+                        </div>
+                        <div class="small text-muted mb-2" id="resDurationText">-</div>
+
+                        <div class="row g-2 text-center mb-3">
+                            <div class="col-4">
+                                <div class="bg-white p-2 rounded border">
+                                    <div class="small text-muted">Tırmanış</div>
+                                    <div class="fw-bold small" id="resElevationGain">-</div>
+                                </div>
+                            </div>
+                            <div class="col-4">
+                                <div class="bg-white p-2 rounded border">
+                                    <div class="small text-muted">Efektif Tüketim</div>
+                                    <div class="fw-bold small" id="resEffectiveConsumption">-</div>
+                                </div>
+                            </div>
+                            <div class="col-4">
+                                <div class="bg-white p-2 rounded border">
+                                    <div class="small text-muted">Gereken Yakıt</div>
+                                    <div class="fw-bold small" id="resTotalFuel">-</div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="d-flex justify-content-between align-items-center bg-white p-2 rounded border mb-3">
+                            <div>
+                                <div class="small text-muted">Toplam Maliyet</div>
+                                <div class="fs-5 fw-bold text-success" id="resTotalCost">0,00 ₺</div>
+                            </div>
+                            <div class="text-end">
+                                <div class="small text-muted">Kişi Başı</div>
+                                <div class="fs-6 fw-bold text-dark" id="resCostPerPassenger">0,00 ₺</div>
+                            </div>
+                        </div>
+
+                        <div class="d-flex gap-2">
+                            <button type="button" class="btn btn-success flex-grow-1 fw-semibold" id="btnSaveTrip">
+                                <i class="bi bi-bookmark-check me-2"></i>Geçmişe Kaydet
+                            </button>
+                            <button type="button" class="btn btn-outline-danger fw-semibold" id="btnClearRoute" title="Rotayı İptal Et">
+                                <i class="bi bi-x-lg"></i>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Alt Orta Bağımsız Eğim & Maliyet Çubuğu -->
+        <div id="bottomChartDock" class="bottom-chart-dock d-none">
+            <div class="d-flex justify-content-between align-items-center mb-1">
+                <span class="small fw-bold text-dark">Rota Eğim &amp; Maliyet Değişimi</span>
+                <span class="small text-muted">Rakım (m) • Biriken Maliyet (₺)</span>
+            </div>
+            <div style="height: 82px;">
+                <canvas id="elevationChart"></canvas>
+            </div>
+        </div>
+    </div>
+
+    <!-- Geçmiş & Özet Modalı -->
+    <div class="modal fade" id="historyModal" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog modal-xl modal-dialog-scrollable">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title fw-bold"><i class="bi bi-clock-history me-2 text-primary"></i>Geçmiş Yolculuklar &amp; Özet</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Kapat"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="row g-3 mb-4">
+                        <div class="col-6 col-xl-3">
+                            <div class="card kpi-card p-3 border">
+                                <div class="text-muted small">Toplam Mesafe</div>
+                                <h4 class="fw-bold mb-0 mt-1" id="kpiTotalDistance">0 km</h4>
+                            </div>
+                        </div>
+                        <div class="col-6 col-xl-3">
+                            <div class="card kpi-card p-3 border">
+                                <div class="text-muted small">Toplam Maliyet</div>
+                                <h4 class="fw-bold mb-0 mt-1" id="kpiTotalCost">0,00 ₺</h4>
+                            </div>
+                        </div>
+                        <div class="col-6 col-xl-3">
+                            <div class="card kpi-card p-3 border">
+                                <div class="text-muted small">Kayıtlı Rota</div>
+                                <h4 class="fw-bold mb-0 mt-1" id="kpiTotalTrips">0</h4>
+                            </div>
+                        </div>
+                        <div class="col-6 col-xl-3">
+                            <div class="card kpi-card p-3 border">
+                                <div class="text-muted small">Ortalama Maliyet</div>
+                                <h4 class="fw-bold mb-0 mt-1" id="kpiAvgCostPerKm">0,00 ₺/km</h4>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="row g-4">
+                        <div class="col-lg-8">
+                            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+                                <h6 class="fw-bold mb-0">Kayıtlı Rotalar</h6>
+                                <select class="form-select form-select-sm w-auto" id="historyFilterVehicle">
+                                    <option value="">Tüm Araçlar</option>
+                                </select>
+                            </div>
+                            <div class="table-responsive">
+                                <table class="table table-hover align-middle mb-0">
+                                    <thead class="table-light">
+                                        <tr>
+                                            <th>Araç</th>
+                                            <th>Güzergah</th>
+                                            <th>Mesafe</th>
+                                            <th>Etkenler</th>
+                                            <th>Toplam Maliyet</th>
+                                            <th class="text-end">İşlem</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="tripsTableBody"></tbody>
+                                </table>
+                            </div>
+                        </div>
+                        <div class="col-lg-4">
+                <div class="card panel-card p-4 h-100">
+                    <h5 class="fw-bold mb-3"><i class="bi bi-bar-chart-fill me-2 text-primary"></i>Araç Bazlı Harcama</h5>
+                    <div class="spend-chart-wrapper">
+                        <canvas id="spendChart"></canvas>
+                    </div>
+                </div>
+            </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Araçları Yönet Modal -->
+    <div class="modal fade" id="vehicleModal" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog modal-lg">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title fw-bold">Araçları Yönet</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Kapat"></button>
+                </div>
+                <div class="modal-body">
+                    <form id="vehicleForm" class="row g-2 mb-4 p-3 bg-light rounded">
+                        <input type="hidden" id="vehicleEditId">
+                        <div class="col-md-5">
+                            <input type="text" class="form-control" id="vehicleNameInput" placeholder="Araç Adı (Örn: 2020 Corolla)" required>
+                        </div>
+                        <div class="col-md-3">
+                            <select class="form-select" id="vehicleFuelTypeInput">
+                                <option value="Benzin">Benzin</option>
+                                <option value="Dizel">Dizel</option>
+                                <option value="LPG">LPG</option>
+                                <option value="Elektrik">Elektrik</option>
+                            </select>
+                        </div>
+                        <div class="col-md-2">
+                            <input type="number" step="0.1" min="0.5" class="form-control" id="vehicleConsumptionInput" placeholder="L/100km" required>
+                        </div>
+                        <div class="col-md-2 d-flex gap-1">
+                            <button type="submit" class="btn btn-primary w-100" id="vehicleSubmitBtn">Araç Ekle</button>
+                            <button type="button" class="btn btn-secondary d-none" id="vehicleCancelEditBtn">İptal</button>
+                        </div>
+                    </form>
+
+                    <table class="table table-sm align-middle">
+                        <thead>
+                            <tr>
+                                <th>Araç</th>
+                                <th>Yakıt Tipi</th>
+                                <th>Ort. Tüketim</th>
+                                <th class="text-end">İşlem</th>
+                            </tr>
+                        </thead>
+                        <tbody id="vehiclesModalTableBody"></tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Toast Bildirimi -->
+    <div class="toast-container position-fixed bottom-0 end-0 p-3">
+        <div id="appToast" class="toast align-items-center text-bg-primary border-0" role="alert" aria-live="assertive" aria-atomic="true">
+            <div class="d-flex">
+                <div class="toast-body" id="appToastBody"></div>
+                <button type="button" class="btn-close btn-close-white me-2 m-auto" data-bs-dismiss="toast" aria-label="Kapat"></button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        window.GOOGLE_MAPS_API_KEY = 'AIzaSyCq-d0l0QdhXt-Ne9rPaXtQxSgcuPkYthI';
+    </script>
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+    <script src="https://maps.googleapis.com/maps/api/js?key=AIzaSyCq-d0l0QdhXt-Ne9rPaXtQxSgcuPkYthI&libraries=places,geometry"></script>
+    <script type="module" src="/js/app.js"></script>
+    <script>
+        (function () {
+            const landingOverlay = document.getElementById('landingOverlay');
+            const btnStartApp = document.getElementById('btnStartApp');
+            if (landingOverlay && btnStartApp) {
+                if (localStorage.getItem('smartfuel_seen_intro') === 'true') {
+                    landingOverlay.classList.add('d-none');
+                }
+                btnStartApp.addEventListener('click', () => {
+                    localStorage.setItem('smartfuel_seen_intro', 'true');
+                    landingOverlay.classList.add('hidden');
+                });
+            }
+
+            const sidebar = document.getElementById('floatingSidebar');
+            const btnClose = document.getElementById('btnCloseSidebar');
+            const btnOpen = document.getElementById('btnOpenSidebar');
+            if (sidebar && btnClose && btnOpen) {
+                btnClose.addEventListener('click', () => {
+                    sidebar.classList.add('collapsed');
+                    btnOpen.classList.remove('d-none');
+                });
+                btnOpen.addEventListener('click', () => {
+                    sidebar.classList.remove('collapsed');
+                    btnOpen.classList.add('d-none');
+                });
+            }
+
+            const stepTitles = {
+                1: 'Motor & yakıt seçiniz',
+                2: 'Başlangıç noktası seçiniz',
+                3: 'Maliyet bilgilerini giriniz'
+            };
+
+            const consumptionTable = {
+                Benzin: { '1.0': 5.5, '1.2': 6.0, '1.4': 6.6, '1.5': 7.0, '1.6': 7.4, '2.0': 9.0 },
+                Dizel:  { '1.0': 4.0, '1.2': 4.3, '1.4': 4.6, '1.5': 4.8, '1.6': 5.2, '2.0': 6.5 },
+                LPG:    { '1.0': 6.8, '1.2': 7.4, '1.4': 8.2, '1.5': 8.6, '1.6': 9.2, '2.0': 11.2 },
+                Hibrit: { '1.0': 3.6, '1.2': 3.9, '1.4': 4.2, '1.5': 4.4, '1.6': 4.6, '2.0': 5.4 }
+            };
+
+            const engineSizeEl = document.getElementById('engineSizeSelect');
+            const fuelTypeEl = document.getElementById('fuelTypeSelect');
+            const baseConsumptionEl = document.getElementById('baseConsumptionInput');
+
+            function updateBaseConsumption() {
+                if (!engineSizeEl || !fuelTypeEl || !baseConsumptionEl) return;
+                const val = consumptionTable[fuelTypeEl.value]?.[engineSizeEl.value];
+                if (val) baseConsumptionEl.value = val.toFixed(1);
+            }
+
+            if (engineSizeEl && fuelTypeEl) {
+                engineSizeEl.addEventListener('change', updateBaseConsumption);
+                fuelTypeEl.addEventListener('change', updateBaseConsumption);
+                updateBaseConsumption();
+            }
+
+            function bindPills(containerId, selectEl) {
+                const container = document.getElementById(containerId);
+                if (!container || !selectEl) return;
+                container.querySelectorAll('.choice-pill').forEach(btn => {
+                    btn.addEventListener('click', () => {
+                        container.querySelectorAll('.choice-pill').forEach(b => b.classList.remove('active'));
+                        btn.classList.add('active');
+                        selectEl.value = btn.dataset.val;
+                        updateBaseConsumption();
+                    });
+                });
+            }
+            bindPills('enginePills', engineSizeEl);
+            bindPills('fuelPills', fuelTypeEl);
+
+            const stepBadge = document.getElementById('wizardStepBadge');
+            const stepTitle = document.getElementById('wizardStepTitle');
+            const steps = document.querySelectorAll('.wizard-step');
+            const segments = document.querySelectorAll('.stepper-segment');
+
+            function goToStep(stepNum) {
+                steps.forEach(el => {
+                    el.classList.toggle('d-none', Number(el.dataset.step) !== stepNum);
+                });
+                segments.forEach(seg => {
+                    seg.classList.toggle('active', Number(seg.dataset.seg) <= stepNum);
+                });
+                if (stepBadge) stepBadge.textContent = `${stepNum} / 3`;
+                if (stepTitle) stepTitle.textContent = stepTitles[stepNum] || '';
+            }
+
+            document.querySelectorAll('.wizard-next').forEach(btn => {
+                btn.addEventListener('click', () => goToStep(Number(btn.dataset.next)));
+            });
+            document.querySelectorAll('.wizard-prev').forEach(btn => {
+                btn.addEventListener('click', () => goToStep(Number(btn.dataset.prev)));
+            });
+        })();
+    </script>
+</body>
+</html>
