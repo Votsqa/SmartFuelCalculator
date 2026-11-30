@@ -27,13 +27,17 @@ export function initMap({ originInput, destinationInput, mapContainer, demoConta
     demoContainer.classList.add('d-none');
     mapContainer.classList.remove('d-none');
 
+    let savedView = null;
+    try { savedView = JSON.parse(localStorage.getItem('smartfuel_map_view') || 'null'); } catch {}
+
     map = new google.maps.Map(mapContainer, {
-        center: { lat: 41.0082, lng: 28.9784 }, // İstanbul varsayılan
-        zoom: 11,
+        center: savedView ? { lat: savedView.lat, lng: savedView.lng } : { lat: 41.0082, lng: 28.9784 },
+        zoom: savedView?.zoom || 11,
         mapTypeControl: false,
         streetViewControl: false,
         fullscreenControl: false,
         gestureHandling: 'greedy',
+        draggableCursor: 'default',
         zoomControlOptions: {
             position: google.maps.ControlPosition.RIGHT_BOTTOM
         },
@@ -44,6 +48,125 @@ export function initMap({ originInput, destinationInput, mapContainer, demoConta
     });
 
     directionsService = new google.maps.DirectionsService();
+    const trafficLayer = new google.maps.TrafficLayer();
+    window.setMapType = (type) => {
+        map?.setMapTypeId(type);
+        localStorage.setItem('smartfuel_map_type', type);
+    };
+    window.toggleTrafficLayer = (enabled) => {
+        trafficLayer.setMap(enabled ? map : null);
+        localStorage.setItem('smartfuel_traffic_layer', enabled ? '1' : '0');
+    };
+
+    const defaultStyles = [
+        { featureType: 'poi.business', stylers: [{ visibility: 'off' }] },
+        { featureType: 'transit', elementType: 'labels.icon', stylers: [{ visibility: 'off' }] }
+    ];
+    const darkMapStyles = [
+        { elementType: 'geometry', stylers: [{ color: '#242f3e' }] },
+        { elementType: 'labels.text.stroke', stylers: [{ color: '#242f3e' }] },
+        { elementType: 'labels.text.fill', stylers: [{ color: '#746855' }] },
+        { featureType: 'administrative.locality', elementType: 'labels.text.fill', stylers: [{ color: '#d59563' }] },
+        { featureType: 'poi.business', stylers: [{ visibility: 'off' }] },
+        { featureType: 'poi.park', elementType: 'geometry', stylers: [{ color: '#263c3f' }] },
+        { featureType: 'road', elementType: 'geometry', stylers: [{ color: '#38414e' }] },
+        { featureType: 'road', elementType: 'geometry.stroke', stylers: [{ color: '#212a37' }] },
+        { featureType: 'road.highway', elementType: 'geometry', stylers: [{ color: '#746855' }] },
+        { featureType: 'water', elementType: 'geometry', stylers: [{ color: '#17263c' }] }
+    ];
+    window.setMapDarkTheme = (isDark) => {
+        if (!map) return;
+        const gasOn = document.getElementById('chkGasStations')?.checked;
+        if (gasOn) return;
+        map.setOptions({ styles: isDark ? darkMapStyles : defaultStyles });
+    };
+    if (document.documentElement.classList.contains('dark-theme')) {
+        window.setMapDarkTheme(true);
+    }
+    const gasOnlyStyles = [
+        { elementType: 'labels', stylers: [{ visibility: 'off' }] }
+    ];
+    let gasMarkers = [];
+    window.toggleGasStations = async (enabled) => {
+        localStorage.setItem('smartfuel_gas_layer', enabled ? '1' : '0');
+        map?.setOptions({ styles: enabled ? gasOnlyStyles : defaultStyles });
+        gasMarkers.forEach(m => m.setMap(null));
+        gasMarkers = [];
+        if (!enabled || !map) return;
+
+        const c = map.getCenter();
+        const b = map.getBounds();
+        const dLat = b ? Math.abs(b.getNorthEast().lat() - b.getSouthWest().lat()) * 0.33 : 0.03;
+        const dLng = b ? Math.abs(b.getNorthEast().lng() - b.getSouthWest().lng()) * 0.33 : 0.03;
+        const pts = [];
+        for (const dy of [-1, 0, 1]) {
+            for (const dx of [-1, 0, 1]) {
+                pts.push({ lat: c.lat() + dy * dLat, lng: c.lng() + dx * dLng });
+            }
+        }
+        try {
+            const seen = new Set();
+            const responses = await Promise.all(pts.map(pt =>
+                fetch('https://places.googleapis.com/v1/places:searchNearby', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'X-Goog-Api-Key': window.GOOGLE_MAPS_API_KEY,
+                        'X-Goog-FieldMask': 'places.id,places.displayName,places.location'
+                    },
+                    body: JSON.stringify({
+                        includedTypes: ['gas_station'],
+                        maxResultCount: 20,
+                        rankPreference: 'DISTANCE',
+                        locationRestriction: {
+                            circle: { center: { latitude: pt.lat, longitude: pt.lng }, radius: 3500.0 }
+                        }
+                    })
+                }).then(r => r.json()).catch(() => ({}))
+            ));
+            responses.forEach(data => {
+                (data.places || []).forEach(p => {
+                    if (!p.location || seen.has(p.id)) return;
+                    seen.add(p.id);
+                    gasMarkers.push(new google.maps.Marker({
+                        position: { lat: p.location.latitude, lng: p.location.longitude },
+                        map,
+                        title: p.displayName?.text || 'Akaryakıt İstasyonu',
+                        label: { text: '⛽', fontSize: '15px' }
+                    }));
+                });
+            });
+        } catch { /* ignore */ }
+    };
+
+    map.addListener('idle', () => {
+        const c = map.getCenter();
+        if (c) {
+            localStorage.setItem('smartfuel_map_view', JSON.stringify({ lat: c.lat(), lng: c.lng(), zoom: map.getZoom() }));
+        }
+        if (document.getElementById('chkGasStations')?.checked) {
+            document.getElementById('btnSearchArea')?.classList.remove('d-none');
+        }
+    });
+
+    // Kayıtlı katmanları F5 sonrası geri yükle
+    const savedType = localStorage.getItem('smartfuel_map_type');
+    if (savedType) map.setMapTypeId(savedType);
+    if (localStorage.getItem('smartfuel_traffic_layer') === '1') {
+        const chkT = document.getElementById('chkTrafficLayer');
+        if (chkT) chkT.checked = true;
+        trafficLayer.setMap(map);
+    }
+    if (localStorage.getItem('smartfuel_gas_layer') === '1') {
+        const chkG = document.getElementById('chkGasStations');
+        if (chkG) chkG.checked = true;
+        google.maps.event.addListenerOnce(map, 'idle', () => window.toggleGasStations(true));
+    }
+
+    document.getElementById('btnSearchArea')?.addEventListener('click', () => {
+        document.getElementById('btnSearchArea')?.classList.add('d-none');
+        window.toggleGasStations?.(true);
+    });
     directionsRenderer = new google.maps.DirectionsRenderer({
         map,
         draggable: false,
@@ -63,8 +186,32 @@ export function initMap({ originInput, destinationInput, mapContainer, demoConta
 
     map.addListener('click', (e) => {
         if (!e.latLng) return;
+        if (e.placeId) e.stop();
+        if (originInput.value.trim() && destinationInput.value.trim()) return;
+
+        // Deniz / su yüzeyi kontrolü (rakım < 0 ise engelle)
+        if (elevationService) {
+            elevationService.getElevationForLocations({ locations: [e.latLng] }, (results, status) => {
+                if (status === 'OK' && results?.[0] && results[0].elevation < 0) {
+                    if (isOrigin) {
+                        originInput.value = '';
+                        if (originMarker) originMarker.setMap(null);
+                    } else {
+                        destinationInput.value = '';
+                        if (destMarker) destMarker.setMap(null);
+                    }
+                    const toastEl = document.getElementById('appToast');
+                    const toastBody = document.getElementById('appToastBody');
+                    if (toastEl && toastBody && window.bootstrap) {
+                        toastEl.className = 'toast align-items-center text-bg-warning text-dark border-0 shadow';
+                        toastBody.textContent = '⚠️ Deniz veya su üzerine rota noktası seçilemez!';
+                        bootstrap.Toast.getOrCreateInstance(toastEl, { delay: 3000 }).show();
+                    }
+                }
+            });
+        }
         const coordText = `${e.latLng.lat().toFixed(5)}, ${e.latLng.lng().toFixed(5)}`;
-        const isOrigin = !originInput.value.trim() || (originInput.value.trim() && destinationInput.value.trim());
+        const isOrigin = !originInput.value.trim();
 
         if (isOrigin) {
             originInput.value = coordText;
@@ -83,6 +230,7 @@ export function initMap({ originInput, destinationInput, mapContainer, demoConta
                     strokeWeight: 4
                 }
             });
+            window._originMarker = originMarker;
         } else {
             destinationInput.value = coordText;
             if (destMarker) destMarker.setMap(null);
@@ -99,6 +247,8 @@ export function initMap({ originInput, destinationInput, mapContainer, demoConta
                     anchor: new google.maps.Point(12, 22)
                 }
             });
+            window._destMarker = destMarker;
+            window.goToStep?.(3);
             document.getElementById('btnCalculate')?.click();
         }
 
@@ -123,6 +273,9 @@ export function initMap({ originInput, destinationInput, mapContainer, demoConta
         if (destMarker) destMarker.setMap(null);
         if (window._v2PolylineCasing) window._v2PolylineCasing.setMap(null);
         if (window._v2Polyline) window._v2Polyline.setMap(null);
+        if (window._returnPolylineCasing) window._returnPolylineCasing.setMap(null);
+        if (window._returnPolyline) window._returnPolyline.setMap(null);
+        if (Array.isArray(window._trafficSegments)) window._trafficSegments.forEach(s => s.setMap(null));
         if (window._routeInfoWindow) window._routeInfoWindow.close();
         directionsRenderer?.setDirections({ routes: [] });
         document.getElementById('analysisCard')?.classList.add('d-none');
@@ -184,7 +337,8 @@ async function calculateWithRoutesApiV2(origin, destination) {
         return { address: val };
     };
 
-    const res = await fetch('https://routes.googleapis.com/directions/v2:computeRoutes', {
+    const routeMode = document.getElementById('routeModeInput')?.value || 'fastest';
+    const res = await fetch('/api/routes', {
         method: 'POST',
         headers: {
             'Content-Type': 'application/json',
@@ -195,7 +349,9 @@ async function calculateWithRoutesApiV2(origin, destination) {
             origin: toWaypoint(origin),
             destination: toWaypoint(destination),
             travelMode: 'DRIVE',
-            routingPreference: 'TRAFFIC_AWARE'
+            routingPreference: 'TRAFFIC_AWARE_OPTIMAL',
+            computeAlternativeRoutes: routeMode === 'shortest' || routeMode === 'noTolls',
+            extraComputations: ['TRAFFIC_ON_POLYLINE', 'TOLLS']
         })
     });
 
@@ -204,7 +360,9 @@ async function calculateWithRoutesApiV2(origin, destination) {
         return await calculateWithOsrmFallback(origin, destination);
     }
 
-    const r = data.routes[0];
+    const r = (routeMode === 'shortest' || routeMode === 'noTolls')
+        ? data.routes.reduce((min, cur) => (cur.distanceMeters < min.distanceMeters ? cur : min), data.routes[0])
+        : data.routes[0];
     const distanceKm = Number((r.distanceMeters / 1000).toFixed(2));
     const trafficDurationSec = parseInt(r.duration || '0', 10);
     const normalDurationSec = parseInt(r.staticDuration || r.duration || '0', 10);
@@ -217,38 +375,117 @@ async function calculateWithRoutesApiV2(origin, destination) {
         ? google.maps.geometry.encoding.decodePath(r.polyline.encodedPolyline)
         : [];
 
+    const traffic = calculateTrafficFactor(normalDurationSec, trafficDurationSec);
+    const trafficLevel = traffic.multiplier >= 1.25 ? 'heavy' : traffic.multiplier >= 1.12 ? 'medium' : 'clear';
     if (path.length) {
-        window._v2Polyline = new google.maps.Polyline({
-            path,
-            map,
-            strokeColor: '#2563eb',
-            strokeWeight: 6,
-            strokeOpacity: 0.9
-        });
-        const bounds = new google.maps.LatLngBounds();
-        path.forEach(p => bounds.extend(p));
-        map.fitBounds(bounds);
-
-        const midPoint = path[Math.floor(path.length / 2)];
-        if (!window._routeInfoWindow) window._routeInfoWindow = new google.maps.InfoWindow();
-        window._routeInfoWindow.setContent(
-            `<div style="font-family:'Segoe UI',sans-serif;font-weight:600;font-size:13px;color:#111;padding:2px 4px;">⏱ ${trafficDurationText} • ${distanceKm} km</div>`
-        );
-        window._routeInfoWindow.setPosition(midPoint);
-        window._routeInfoWindow.open(map);
+        drawTrafficRoute(path, 'clear', r.travelAdvisory?.speedReadingIntervals || []);
     }
 
-    const traffic = calculateTrafficFactor(normalDurationSec, trafficDurationSec);
+    const elevation = await getElevationData(path.map(p => ({ lat: p.lat(), lng: p.lng() })));
+
+    // Gidiş-Dönüş aktifse dönüş (Varış -> Başlangıç) için ayrı en optimal rotayı çiz
+    if (window._returnPolylineCasing) {
+        window._returnPolylineCasing.setMap(null);
+        window._returnPolylineCasing = null;
+    }
+    if (window._returnPolyline) {
+        window._returnPolyline.setMap(null);
+        window._returnPolyline = null;
+    }
+    if (document.getElementById('roundTripSwitch')?.checked) {
+        try {
+            const returnMode = document.getElementById('returnModeInput')?.value || 'fastest';
+            const retRes = await fetch('/api/routes', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'X-Goog-Api-Key': apiKey },
+                body: JSON.stringify({
+                    origin: toWaypoint(destination),
+                    destination: toWaypoint(origin),
+                    travelMode: 'DRIVE',
+                    routingPreference: 'TRAFFIC_AWARE_OPTIMAL',
+                    computeAlternativeRoutes: returnMode === 'shortest',
+                    routeModifiers: returnMode === 'noTolls' ? { avoidTolls: true } : undefined,
+                    extraComputations: ['TRAFFIC_ON_POLYLINE', 'TOLLS']
+                })
+            });
+            const retData = await retRes.json();
+            const retRoute = returnMode === 'shortest' && retData.routes?.length
+                ? retData.routes.reduce((min, cur) => (cur.distanceMeters < min.distanceMeters ? cur : min), retData.routes[0])
+                : retData.routes?.[0];
+            if (retRes.ok && retRoute?.polyline?.encodedPolyline && google.maps.geometry?.encoding) {
+                const retPath = google.maps.geometry.encoding.decodePath(retRoute.polyline.encodedPolyline);
+                if (retPath.length) {
+                    if (window._returnPolylineCasing) window._returnPolylineCasing.setMap(null);
+                    window._returnPolylineCasing = new google.maps.Polyline({
+                        path: [retPath[0]],
+                        map,
+                        strokeColor: '#1E3A8A',
+                        strokeWeight: 11,
+                        strokeOpacity: 0.95,
+                        zIndex: 1
+                    });
+                    window._returnPolyline = new google.maps.Polyline({
+                        path: [retPath[0]],
+                        map,
+                        strokeColor: '#3B5BDB',
+                        strokeWeight: 7,
+                        strokeOpacity: 1,
+                        zIndex: 2,
+                        icons: [{
+                            icon: {
+                                path: google.maps.SymbolPath.FORWARD_CLOSED_ARROW,
+                                scale: 2.0,
+                                strokeColor: '#ffffff',
+                                strokeWeight: 1,
+                                fillColor: '#ffffff',
+                                fillOpacity: 0.95
+                            },
+                            offset: '24px',
+                            repeat: '80px'
+                        }]
+                    });
+                    const retStart = performance.now();
+                    function animateRet(now) {
+                        const p = Math.min(1, (now - retStart) / 1600);
+                        const slice = p >= 1 ? retPath : retPath.slice(0, Math.max(2, Math.floor(p * retPath.length)));
+                        window._returnPolylineCasing.setPath(slice);
+                        window._returnPolyline.setPath(slice);
+                        if (p < 1) requestAnimationFrame(animateRet);
+                    }
+                    requestAnimationFrame(animateRet);
+
+                    const retIntervals = retData.routes[0].travelAdvisory?.speedReadingIntervals || [];
+                    retIntervals.forEach(iv => {
+                        if (iv.speed === 'SLOW' || iv.speed === 'TRAFFIC_JAM') {
+                            const segPath = retPath.slice(iv.startPolylinePointIndex || 0, (iv.endPolylinePointIndex || 0) + 1);
+                            if (segPath.length >= 2) {
+                                window._trafficSegments.push(new google.maps.Polyline({
+                                    path: segPath,
+                                    map,
+                                    strokeColor: iv.speed === 'TRAFFIC_JAM' ? '#E03131' : '#F59F00',
+                                    strokeWeight: 7,
+                                    strokeOpacity: 1,
+                                    zIndex: 3
+                                }));
+                            }
+                        }
+                    });
+                }
+            }
+        } catch { /* dönüş çizimi opsiyonel */ }
+    }
+
     return {
         distanceKm,
         normalDurationText,
         trafficDurationText,
-        trafficLevel: traffic.level,
+        trafficLevel,
         trafficLabel: traffic.label,
         trafficMultiplier: traffic.multiplier,
-        elevationGainMeters: 0,
-        elevationMultiplier: 1.0,
-        elevationPoints: []
+        elevationGainMeters: elevation.gainMeters,
+        elevationMultiplier: elevation.multiplier,
+        elevations: elevation.elevations,
+        hasTolls: !!r.travelAdvisory?.tollInfo
     };
 }
 
@@ -290,11 +527,11 @@ async function calculateWithOsrmFallback(origin, destination) {
     let trafficLevel = 'clear';
     let trafficLabel = 'Akıcı Trafik';
 
-    if (isPeak && avgSpeedKmh < 35) {
+    if (isPeak && avgSpeedKmh < 40) {
         trafficMultiplier = 1.25;
         trafficLevel = 'heavy';
         trafficLabel = 'Yoğun Trafik';
-    } else if (isPeak || avgSpeedKmh < 30) {
+    } else if (isPeak || (hour >= 8 && hour <= 21 && avgSpeedKmh < 45)) {
         trafficMultiplier = 1.12;
         trafficLevel = 'medium';
         trafficLabel = 'Orta Trafik';
@@ -307,15 +544,7 @@ async function calculateWithOsrmFallback(origin, destination) {
     const path = r.geometry.coordinates.map(([lng, lat]) => ({ lat, lng }));
 
     if (path.length) {
-        drawTrafficRoute(path, trafficLevel);
-
-        const midPoint = path[Math.floor(path.length / 2)];
-        if (!window._routeInfoWindow) window._routeInfoWindow = new google.maps.InfoWindow();
-        window._routeInfoWindow.setContent(
-            `<div style="font-family:'Segoe UI',sans-serif;font-weight:600;font-size:13px;color:#111;padding:2px 4px;">⏱ ${trafficDurationText} • ${distanceKm} km</div>`
-        );
-        window._routeInfoWindow.setPosition(midPoint);
-        window._routeInfoWindow.open(map);
+        drawTrafficRoute(path, 'clear', r.travelAdvisory?.speedReadingIntervals || []);
     }
 
     const elevation = await getElevationData(path);
@@ -329,13 +558,45 @@ async function calculateWithOsrmFallback(origin, destination) {
         trafficMultiplier,
         elevationGainMeters: elevation.gainMeters,
         elevationMultiplier: elevation.multiplier,
-        elevations: elevation.elevations
+        elevations: elevation.elevations,
+        hasTolls: !!r.travelAdvisory?.tollInfo
     };
 }
 
-function drawTrafficRoute(path, trafficLevel) {
+function drawTrafficRoute(path, trafficLevel, intervals = []) {
+    if (path?.length) {
+        window._originMarker?.setPosition(path[0]);
+        window._destMarker?.setPosition(path[path.length - 1]);
+    }
     if (window._v2PolylineCasing) window._v2PolylineCasing.setMap(null);
     if (window._v2Polyline) window._v2Polyline.setMap(null);
+    if (Array.isArray(window._trafficSegments)) {
+        window._trafficSegments.forEach(s => s.setMap(null));
+    }
+    window._trafficSegments = [];
+
+    const animatedSegments = [];
+    if (Array.isArray(intervals) && intervals.length) {
+        intervals.forEach(iv => {
+            if (iv.speed === 'SLOW' || iv.speed === 'TRAFFIC_JAM') {
+                const start = iv.startPolylinePointIndex || 0;
+                const end = (iv.endPolylinePointIndex || start) + 1;
+                const segPath = path.slice(start, end);
+                if (segPath.length >= 2) {
+                    const poly = new google.maps.Polyline({
+                        path: [],
+                        map,
+                        strokeColor: iv.speed === 'TRAFFIC_JAM' ? '#E03131' : '#F59F00',
+                        strokeWeight: 7,
+                        strokeOpacity: 1,
+                        zIndex: 3
+                    });
+                    window._trafficSegments.push(poly);
+                    animatedSegments.push({ poly, start, end, segPath });
+                }
+            }
+        });
+    }
 
     const colorMap = {
         clear:  { fill: '#3B5BDB', border: '#1E3A8A' }, // Google Maps Dolgun Mavi-İndigo
@@ -386,13 +647,20 @@ function drawTrafficRoute(path, trafficLevel) {
         left: sidebarOpen ? 410 : 60
     });
 
-    const durationMs = 650;
+    const durationMs = 1600;
     const startTime = performance.now();
     function animateStep(now) {
         const progress = Math.min(1, (now - startTime) / durationMs);
-        const slice = progress >= 1 ? path : path.slice(0, Math.max(2, Math.floor(progress * path.length)));
+        const maxIdx = progress >= 1 ? path.length : Math.max(2, Math.floor(progress * path.length));
+        const slice = progress >= 1 ? path : path.slice(0, maxIdx);
         window._v2PolylineCasing.setPath(slice);
         window._v2Polyline.setPath(slice);
+        animatedSegments.forEach(s => {
+            if (maxIdx > s.start) {
+                const count = Math.min(s.segPath.length, maxIdx - s.start);
+                s.poly.setPath(count >= 2 ? s.segPath.slice(0, count) : []);
+            }
+        });
         if (progress < 1) {
             window._routeAnimFrame = requestAnimationFrame(animateStep);
         }

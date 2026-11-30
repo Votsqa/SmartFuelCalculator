@@ -1,4 +1,4 @@
-# Günlük Rapor & Handover — SmartFuel Maps (2026-11-16)
+t# Günlük Rapor & Handover — SmartFuel Maps (2026-11-16)
 
 ## 1. Çalışan Ortam
 - **Yerel Sunucu:** `dotnet run` arka planda aktif (`http://localhost:5000`).
@@ -21,3 +21,4 @@
 
 ## 4. Sonraki Adım / Not
 - Doğrudan Google'ın canlı trafik verisini kullanmak isterseniz Google Cloud Console → **Credentials → API key → API restrictions** altından **Routes API** ve **Elevation API** izinlerini açmanız yeterlidir; şu anki yedek servislerle tüm özellikler kesintisiz çalışmaktadır.
+- **Domaine Geçiş Notu (Kullanıcı Ayrımı):** Site canlı domaine taşındığında her tarayıcıya özel rastgele bir `clientId` (`localStorage`) üretilip API isteklerine eklenecek; böylece her ziyaretçi yalnızca kendi araçlarını ve kendi yolculuk geçmişini görecek.

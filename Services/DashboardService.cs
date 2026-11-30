@@ -22,8 +22,8 @@ public class DashboardService
 
         const string summarySql = """
             SELECT
-                COALESCE(SUM(CASE WHEN IsRoundTrip = 1 THEN DistanceKm * 2 ELSE DistanceKm END), 0) AS TotalDistanceKm,
-                COALESCE(SUM(TotalCost), 0) AS TotalCost,
+                CAST(COALESCE(SUM(CASE WHEN IsRoundTrip = 1 THEN DistanceKm * 2 ELSE DistanceKm END), 0) AS REAL) AS TotalDistanceKm,
+                CAST(COALESCE(SUM(TotalCost), 0) AS REAL) AS TotalCost,
                 COUNT(*) AS TotalTrips
             FROM TripCalculations;
             """;
@@ -35,8 +35,8 @@ public class DashboardService
                 v.Id AS VehicleId,
                 v.Name AS VehicleName,
                 v.FuelType AS FuelType,
-                COALESCE(SUM(t.TotalCost), 0) AS TotalCost,
-                COALESCE(SUM(CASE WHEN t.IsRoundTrip = 1 THEN t.DistanceKm * 2 ELSE t.DistanceKm END), 0) AS TotalDistanceKm,
+                CAST(COALESCE(SUM(t.TotalCost), 0) AS REAL) AS TotalCost,
+                CAST(COALESCE(SUM(CASE WHEN t.IsRoundTrip = 1 THEN t.DistanceKm * 2 ELSE t.DistanceKm END), 0) AS REAL) AS TotalDistanceKm,
                 COUNT(t.Id) AS TripCount
             FROM Vehicles v
             LEFT JOIN TripCalculations t ON v.Id = t.VehicleId

@@ -53,10 +53,16 @@ export function calculateTripCost({
 }) {
     const safePassengers = Math.max(1, Number(passengerCount) || 1);
     const safeExtra = Math.max(0, Number(extraCost) || 0);
-    const tripFactor = isRoundTrip ? 2 : 1;
-
     const effectiveConsumption = baseConsumptionPer100Km * trafficMultiplier * elevationMultiplier;
-    const totalFuelConsumed = (distanceKm / 100) * effectiveConsumption * tripFactor;
+    const outboundFuel = (distanceKm / 100) * effectiveConsumption;
+    let totalFuelConsumed = outboundFuel;
+
+    if (isRoundTrip) {
+        // Dönüşte aynı eğimi iniş olarak al (eğim çarpanının tersi, alt sınır 0.88)
+        const returnElevationMultiplier = Math.max(0.88, 2 - elevationMultiplier);
+        const returnConsumption = baseConsumptionPer100Km * trafficMultiplier * returnElevationMultiplier;
+        totalFuelConsumed += (distanceKm / 100) * returnConsumption;
+    }
     const fuelCost = totalFuelConsumed * fuelPricePerUnit;
     const totalCost = fuelCost + safeExtra;
     const costPerPassenger = totalCost / safePassengers;

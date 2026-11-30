@@ -136,8 +136,8 @@ async function loadVehicles() {
 
     // Ana dropdown
     els.vehicleSelect.innerHTML = vehicles.length
-        ? vehicles.map(v => `<option value="${v.id}">${v.name} (${v.fuelType} • ${v.avgConsumptionPer100Km} L/100km)</option>`).join('')
-        : '<option value="">Araç bulunamadı</option>';
+        ? `<option value="">Araç Seçme (Manuel)</option>` + vehicles.map(v => `<option value="${v.id}">${v.name}</option>`).join('')
+        : '<option value="">Araç Seçme (Manuel)</option>';
 
     // Filtre dropdown
     const currentFilter = els.historyFilterVehicle.value;
@@ -150,7 +150,6 @@ async function loadVehicles() {
         <tr>
             <td class="fw-semibold">${v.name}</td>
             <td><span class="badge bg-secondary">${v.fuelType}</span></td>
-            <td>${v.avgConsumptionPer100Km} L/100km</td>
             <td class="text-end">
                 <button class="btn btn-sm btn-outline-primary me-1" data-edit-vehicle="${v.id}" title="Düzenle">
                     <i class="bi bi-pencil"></i>
@@ -172,11 +171,12 @@ async function loadVehicles() {
 
 async function handleCalculate() {
     const vehicleId = Number(els.vehicleSelect.value);
-    const vehicle = vehicles.find(v => v.id === vehicleId);
-    if (!vehicle) {
-        showToast('Lütfen önce bir araç seçin.', 'warning');
-        return;
-    }
+    const vehicle = vehicles.find(v => v.id === vehicleId) || {
+        id: vehicles[0]?.id || 1,
+        name: 'Manuel Araç',
+        fuelType: document.getElementById('fuelTypeSelect')?.value || 'Dizel',
+        avgConsumptionPer100Km: parseFloat(document.getElementById('baseConsumptionInput')?.value) || 4.8
+    };
 
     const fuelPrice = Number(els.fuelPriceInput.value);
     if (!fuelPrice || fuelPrice <= 0) {
@@ -242,7 +242,7 @@ function applyRouteCalculation(routeData, selectedVehicle = null) {
     });
 
     currentAnalysis = {
-        vehicleId: vehicle.id,
+        vehicleId: vehicle?.id || vehicles[0]?.id || 1,
         ...routeData,
         fuelPricePerUnit,
         extraCost,
@@ -255,10 +255,14 @@ function applyRouteCalculation(routeData, selectedVehicle = null) {
     els.resTrafficBadge.className = `badge ${routeData.trafficBadgeClass}`;
     els.resTrafficBadge.textContent = routeData.trafficLabel;
     els.resDurationText.textContent = `${routeData.normalDurationText} → ${routeData.trafficDurationText} (Trafikli)`;
+    document.getElementById('resTollBadge')?.classList.toggle('d-none', !routeData.hasTolls);
     els.resElevationGain.textContent = `${routeData.elevationGainMeters} m (×${routeData.elevationMultiplier})`;
     els.resEffectiveConsumption.textContent = `${costResult.effectiveConsumption} L/100km`;
     els.resTotalFuel.textContent = `${costResult.totalFuelConsumed} L`;
-    els.resTotalCost.textContent = `${costResult.totalCost.toLocaleString('tr-TR', { minimumFractionDigits: 2 })} ₺`;
+    const costText = `${costResult.totalCost.toLocaleString('tr-TR', { minimumFractionDigits: 2 })} ₺`;
+    els.resTotalCost.innerHTML = routeData.hasTolls
+        ? `${costText} <span class="badge bg-warning text-dark fs-6 align-middle ms-1" title="Ücretli yol/köprü geçişi dahil değil">+ Geçiş</span>`
+        : costText;
     els.resCostPerPassenger.textContent = `${costResult.costPerPassenger.toLocaleString('tr-TR', { minimumFractionDigits: 2 })} ₺`;
 
     els.analysisCard.classList.remove('d-none');
@@ -268,7 +272,9 @@ function applyRouteCalculation(routeData, selectedVehicle = null) {
 function renderElevationChart(elevations) {
     const ctx = document.getElementById('elevationChart').getContext('2d');
     if (elevationChart) elevationChart.destroy();
-    if (!Array.isArray(elevations) || elevations.length === 0) return;
+    if (!Array.isArray(elevations) || elevations.length === 0) {
+        elevations = [0, 0, 0, 0, 0];
+    }
     document.getElementById('bottomChartDock')?.classList.remove('d-none');
 
     const totalCost = parseFloat((els.resTotalCost.textContent || '0').replace(',', '.')) || 0;
@@ -321,7 +327,7 @@ async function handleSaveTrip() {
 
     try {
         await api.createTrip({
-            vehicleId: currentAnalysis.vehicleId,
+            vehicleId: currentAnalysis.vehicleId || vehicles[0]?.id || 1,
             originAddress: currentAnalysis.originAddress,
             destinationAddress: currentAnalysis.destinationAddress,
             distanceKm: currentAnalysis.distanceKm,

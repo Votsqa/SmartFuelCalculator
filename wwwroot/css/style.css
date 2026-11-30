@@ -210,6 +210,110 @@ body {
     padding: 10px 16px;
 }
 
+/* Dark Theme */
+html.dark-theme body {
+    background-color: #09090b;
+    color: #f4f4f5;
+}
+
+html.dark-theme .top-slim-navbar,
+html.dark-theme .floating-sidebar-card,
+html.dark-theme .stepper-bar,
+html.dark-theme .bottom-chart-dock,
+html.dark-theme .modal-content,
+html.dark-theme .dropdown-menu {
+    background: #18181b !important;
+    color: #f4f4f5 !important;
+    border-color: #27272a !important;
+}
+
+html.dark-theme .text-dark {
+    color: #f4f4f5 !important;
+}
+
+html.dark-theme .text-muted,
+html.dark-theme .text-secondary {
+    color: #a1a1aa !important;
+}
+
+html.dark-theme .bg-white,
+html.dark-theme .bg-light {
+    background-color: #18181b !important;
+}
+
+html.dark-theme .form-control,
+html.dark-theme .form-select,
+html.dark-theme .choice-pill,
+html.dark-theme .dropdown-item {
+    background-color: #27272a !important;
+    color: #f4f4f5 !important;
+    border-color: #3f3f46 !important;
+}
+
+html.dark-theme .choice-pill.active,
+html.dark-theme .btn-dark {
+    background-color: #f4f4f5 !important;
+    color: #111111 !important;
+    border-color: #f4f4f5 !important;
+}
+
+html.dark-theme .btn-outline-dark {
+    color: #f4f4f5 !important;
+    border-color: #52525b !important;
+}
+
+html.dark-theme .btn-light,
+html.dark-theme .analysis-card,
+html.dark-theme .bg-secondary-subtle,
+html.dark-theme .input-group-text {
+    background-color: #27272a !important;
+    color: #f4f4f5 !important;
+    border-color: #3f3f46 !important;
+}
+
+html.dark-theme .stepper-segment {
+    background: #3f3f46;
+}
+
+html.dark-theme .stepper-segment.active {
+    background: #f4f4f5;
+}
+
+html.dark-theme .table {
+    color: #f4f4f5 !important;
+    --bs-table-bg: #18181b;
+    --bs-table-striped-bg: #27272a;
+    --bs-table-hover-bg: #27272a;
+    border-color: #3f3f46 !important;
+}
+
+.toast {
+    border-radius: 12px !important;
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.25) !important;
+}
+
+html.dark-theme #appToast {
+    background-color: #18181b !important;
+    color: #f4f4f5 !important;
+    border: 1px solid #3f3f46 !important;
+}
+
+html.dark-theme #appToast.text-bg-warning {
+    border-left: 4px solid #f59e0b !important;
+}
+
+html.dark-theme #appToast.text-bg-danger {
+    border-left: 4px solid #ef4444 !important;
+}
+
+html.dark-theme #appToast.text-bg-success {
+    border-left: 4px solid #10b981 !important;
+}
+
+html.dark-theme #appToast .btn-close {
+    filter: invert(1) grayscale(100%) brightness(200%);
+}
+
 @keyframes stepSlideIn {
     from {
         opacity: 0;

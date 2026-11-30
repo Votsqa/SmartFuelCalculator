@@ -80,8 +80,8 @@ public class TripService
         var id = await conn.ExecuteScalarAsync<int>(sql, new
         {
             dto.VehicleId,
-            OriginAddress = dto.OriginAddress.Trim(),
-            DestinationAddress = dto.DestinationAddress.Trim(),
+            OriginAddress = (dto.OriginAddress ?? string.Empty).Trim(),
+            DestinationAddress = (dto.DestinationAddress ?? string.Empty).Trim(),
             dto.DistanceKm,
             dto.NormalDurationText,
             dto.TrafficDurationText,
